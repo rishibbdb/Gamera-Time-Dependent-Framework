@@ -65,8 +65,8 @@ radiation:
 mcmc:
   num_threads: 32
   num_walkers: 32
-  num_burn_in: 10
-  chain_steps: 30
+  num_burn_in: 2000
+  chain_steps: 10000
 
 # ---- GAMERA lib path ----
 gamera_lib_path: "/mnt/scratch/baburish/hawc/GAMERA/lib"
