@@ -1,4 +1,4 @@
-# Universal Time-Dependent SED Modeling Pipeline
+# Time-Dependent SED Modeling Pipeline based on GAMERA
 
 Config-driven wrapper around GAMERA for time-dependent, multi-instrument
 SED modeling. Currently implements the leptonic PWN case (generalizing
