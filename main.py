@@ -94,6 +94,7 @@ def main():
         num_walkers=mcmc_cfg.get("num_walkers", 32),
         num_burn_in=mcmc_cfg.get("num_burn_in", 100),
         chain_steps=mcmc_cfg.get("chain_steps", 300),
+        checkpoint_file=f"mcmc_results/{config['source_name']}_checkpoint.h5",
     )
     out_path = f"mcmc_results/{config['source_name']}_mcmc_result.npy"
     np.save(out_path, result)

@@ -1,8 +1,8 @@
 #! /bin/bash
 #SBATCH --time=24:00:00
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=2        # match mcmc.num_threads=32 in the config
-#SBATCH --mem-per-cpu=4000mb      # 32 * 4000mb = 128GB total
+#SBATCH --cpus-per-task=16 
+#SBATCH --mem-per-cpu=4000mb     
 #SBATCH --mail-type=FAIL,END
 #SBATCH --mail-user=baburish@msu.edu
 #SBATCH --job-name=gamera

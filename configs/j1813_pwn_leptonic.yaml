@@ -63,7 +63,7 @@ radiation:
 
 # ---- MCMC ----
 mcmc:
-  num_threads: 32
+  num_threads: 16
   num_walkers: 32
   num_burn_in: 2000
   chain_steps: 10000
