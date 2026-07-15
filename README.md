@@ -56,13 +56,6 @@ config or pass `--gamera-lib /path/to/GAMERA/lib`. Also requires your
   can produce (check across the full `P0`/`P_dot` prior range, not just
   the initial guess), or the relic zone's full-history window gets
   silently truncated.
-- `fast_iteration`, `electron_grid_margin_dex` — **not used by the
-  current model code.** These were approach-2-only features (adaptive
-  electron-grid ceiling, `SetFastIteration`/`SetPreciseIteration`
-  toggle) dropped when this model was rewritten for approach-1 physics
-  parity. Setting them in a config is currently a no-op; remove them
-  from new configs to avoid implying behavior that isn't there, unless
-  that logic gets reintroduced later.
 
 ## Adding a new source
 
@@ -99,6 +92,7 @@ config or pass `--gamera-lib /path/to/GAMERA/lib`. Also requires your
 
 ## Adding the hadronic SNR model
 
+**Not Implemented**
 Implement `SNRHadronicModel` in `models/snr_hadronic.py` matching the
 interface documented in its docstring (`fit_model`, `get_sed`,
 `log_prior`/`log_likelihood`/`log_prob`, `param_names`,
@@ -125,3 +119,16 @@ MCMC driver, plotting) works unchanged.
   dedicated local time grid per zone would fix it at the cost of no
   longer matching the original scripts exactly.
 - SNR hadronic physics not implemented.
+
+## Support
+
+For issues, questions, or suggestions:
+- Open an [GitHub Issue](https://github.com/rishibbdb/Gamera-Time-Dependent-Framework/issues)
+- Contact: Rishi Babu (rbabu@mtu.edu, rbabu@icecube.wisc.edu)
+
+## Version Tracking
+- **alpha build(Current)**: Preliminary code repo re-written with Claude and tested with [HAWC J1809-193](https://iopscience.iop.org/article/10.3847/1538-4357/ad59a6)
+
+- **beta build(TBD)**: Pre-release with plots
+
+- **gamma build(TBD)**: Full Release
