@@ -5,6 +5,19 @@ built on approach 1's physics.
 import yaml
 
 
+# def define_parameter_scales(fit_parameters: dict) -> dict:
+#     """
+#     Append a numerical scale to each [value, low, high] entry so all
+#     parameters live on an O(100) numeric range for emcee's step size.
+#     Mutates and returns the same dict; each entry becomes
+#     [value, low, high, scale].
+#     """
+#     for key, bounds in fit_parameters.items():
+#         value, low, high = bounds[0], bounds[1], bounds[2]
+#         span = high - low
+#         scale = 100.0 / span if span != 0 else 1.0
+#         fit_parameters[key] = [value, low, high, scale]
+#     return fit_parameters
 def define_parameter_scales(fit_parameters: dict) -> dict:
     """
     Append a numerical scale to each [value, low, high] entry so all
@@ -13,12 +26,27 @@ def define_parameter_scales(fit_parameters: dict) -> dict:
     [value, low, high, scale].
     """
     for key, bounds in fit_parameters.items():
-        value, low, high = bounds[0], bounds[1], bounds[2]
+        if not isinstance(bounds, (list, tuple)) or len(bounds) != 3:
+            raise ValueError(
+                f"fit_parameters['{key}'] must be a 3-element [value, low, high] "
+                f"list, got: {bounds!r} (type {type(bounds).__name__}, "
+                f"len={len(bounds) if hasattr(bounds, '__len__') else 'n/a'}). "
+                f"Check for a missing/extra bracket in the YAML for this entry."
+            )
+        value, low, high = bounds
+        for label, v in (("value", value), ("low", low), ("high", high)):
+            if not isinstance(v, (int, float)):
+                raise ValueError(
+                    f"fit_parameters['{key}'].{label} must be a number, got "
+                    f"{v!r} (type {type(v).__name__}). Check the YAML for "
+                    f"this entry -- a stray bracket, quote, or comma can make "
+                    f"YAML parse this as a nested list or string instead of "
+                    f"a plain number."
+                )
         span = high - low
         scale = 100.0 / span if span != 0 else 1.0
         fit_parameters[key] = [value, low, high, scale]
     return fit_parameters
-
 
 def load_config(path: str) -> dict:
     with open(path, "r") as f:

@@ -30,7 +30,7 @@ def run_mcmc(num_pars, opt_pars, log_prob_func, args, num_threads=16,
     if checkpoint_file is not None:
         os.makedirs(os.path.dirname(checkpoint_file) or ".", exist_ok=True)
         backend = emcee.backends.HDFBackend(checkpoint_file)
-        if backend.iteration > 0:
+        if os.path.exists(checkpoint_file) and backend.iteration > 0:
             resuming = True
             print(f"Found existing checkpoint at '{checkpoint_file}' "
                   f"with {backend.iteration} steps already stored -- resuming.")
@@ -50,7 +50,8 @@ def run_mcmc(num_pars, opt_pars, log_prob_func, args, num_threads=16,
             # chain completed before the last checkpoint -- pick up from
             # its last stored position rather than re-running burn-in.
             state = sampler.get_last_sample()
-            remaining = chain_steps - (backend.iteration if not resuming else 0)
+            # remaining = chain_steps - (backend.iteration if not resuming else 0)
+            remaining = chain_steps - backend.iteration
             # NOTE: this simple resume assumes the checkpoint file holds
             # ONLY main-chain steps (i.e. burn-in was run into a separate,
             # un-checkpointed pass, or you're fine re-deriving remaining

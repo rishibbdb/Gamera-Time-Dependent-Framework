@@ -1,0 +1,74 @@
+source_name: "HESS_J1813-178"
+model_type: "pwn_leptonic"   # pwn_leptonic | snr_hadronic
+
+# ---- known (fixed) source properties ----
+known_properties:
+  distance: 6.2e+03        # pc
+  longi: 12.816          # deg, Galactic longitude
+  lati: -0.02            # deg, Galactic latitude
+  e_dot: 5.7e+37          # erg/s, pulsar spin-down luminosity
+  char_age: 5.6e+03        # yr, characteristic age
+  P: 44.74055970e-3           # s, pulsar period
+  P_dot: 1.26999e-13      # s/s, period derivative
+  br_ind: 3.0            # braking index (assumed)
+  ebreak: null           # TeV, radio break (unused for now)
+  alpha0: null           # radio spectral component (unused for now)
+
+particle_bins: 200
+verbose_gamera: false
+time_grid_bins_fit: 2000
+time_grid_bins_plot: 20000
+time_grid_log10_max_yr: 4
+# ---- zones ----
+# Every zone but the last is a "recent history" window going backward from
+# the true age (reverse=true), parameterized by a fit fraction of true age.
+# The last zone is always the full-history / relic emission (reverse=false,
+# time_frac=1, not a free parameter).
+zones:
+  - name: xray
+    reverse: true
+    time_frac_param: time_frac_xray   # name of the fit parameter below
+    observations: ["Chandra", "Integral", "XMM"]
+  - name: relic
+    reverse: false
+    time_frac: 1.0
+    observations: ["HAWC", "HESS", "Fermi"]
+
+density: 1.0   # cm^-3
+
+# ---- fit parameters: [value, low, high] ----
+# Shared physical parameters apply to all zones. time_frac_* parameters
+# named above are added automatically as additional free parameters.
+fit_parameters:
+  b_now:   [13.5e-6,  1.0e-6, 30.0e-6]   # Gauss
+  P0:      [31.82e-3, 15.0e-3, 40.0e-3]  # s
+  theta:   [0.549,     0.01,    1.0]      # fraction of spin-down power to electrons
+  ecut:    [3.1,     1.0,     3.5]      # log10(Ecut / TeV)
+  alpha:   [2.12,    1.1,     3.0]      # injection spectral index
+  time_frac_xray: [0.0768, 0.001, 0.5]    # fraction of true age (recent-history window)
+
+# ---- data ----
+data:
+  directory: "data/"
+  files:
+    HAWC:     "HAWCCompAData.csv"
+    HESS:     "HESSCompA.csv"
+    Fermi:   "fermisrcBData.csv"
+    Chandra:  "chandraData.csv"
+    Integral:   "integralData.csv"
+    XMM:     "xmmData.csv"
+
+# ---- radiation fields ----
+radiation:
+  cmb: true
+  tuffs_isrf_file: "rad_field_richard_tuffs/readurad.xdr"
+
+# ---- MCMC ----
+mcmc:
+  num_threads: 16
+  num_walkers: 32
+  num_burn_in: 200
+  chain_steps: 1000
+
+# ---- GAMERA lib path ----
+gamera_lib_path: "/mnt/scratch/baburish/hawc/GAMERA/lib/"

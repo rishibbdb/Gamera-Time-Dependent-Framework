@@ -24,7 +24,7 @@ def _log(verbose, msg):
 
 class PWNLeptonicModel:
 
-    SHARED_PARAMS = ["b_now", "P0", "theta", "ecut", "alpha", "density"]
+    SHARED_PARAMS = ["b_now", "P0", "theta", "ecut", "alpha"]
 
     def __init__(self, config: dict):
         self.config = config
@@ -41,6 +41,7 @@ class PWNLeptonicModel:
         self.time_grid_bins_fit = config.get("time_grid_bins_fit", 20000)
         self.time_grid_bins_plot = config.get("time_grid_bins_plot", 200)
 
+        self._density = float(config["density"])
         self.param_names = list(self.SHARED_PARAMS)
         for zone in self.zones[:-1]:
             tf_param = zone.get("time_frac_param")
@@ -88,7 +89,7 @@ class PWNLeptonicModel:
 
     @property
     def density(self):
-        return self._values["density"]
+        return self._density
 
     @property
     def ecut(self):
