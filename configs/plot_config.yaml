@@ -51,7 +51,7 @@ fit_parameters:
 data:
   directory: "data/"
   files:
-    HAWC:     "HAWCCompAData.csv"
+    HAWC:     "FinalHAWCCompAData.csv"
     HESS:     "HESSCompA.csv"
     Fermi:   "fermisrcBData.csv"
     Chandra:  "chandraData.csv"

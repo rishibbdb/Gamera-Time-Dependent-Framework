@@ -51,7 +51,7 @@ fit_parameters:
 data:
   directory: "data/"
   files:
-    HAWC:     "HAWCCompAData.csv"
+    HAWC:     "FinalHAWCCompAData.csv"
     HESS:     "HESSCompA.csv"
     Fermi:   "fermisrcBData.csv"
     Chandra:  "chandraData.csv"
@@ -68,7 +68,7 @@ mcmc:
   num_threads: 16
   num_walkers: 32
   num_burn_in: 200
-  chain_steps: 1000
+  chain_steps: 5000
 
 # ---- GAMERA lib path ----
 gamera_lib_path: "/mnt/scratch/baburish/hawc/GAMERA/lib/"
