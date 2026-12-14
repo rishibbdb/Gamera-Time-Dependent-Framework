@@ -1,0 +1,442 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\sisetup{separate-uncertainty=true, range-phrase=--}
+\newcommand{\fn}[1]{\texttt{\hyphenchar\font=`\-\relax #1}}
+\newcommand{\Edot}{\dot{E}}
+\newcommand{\tcool}{t_\mathrm{cool}}
+\newcommand{\tage}{t_\mathrm{age}}
+\pdfstringdefDisableCommands{\def\fn#1{#1}\def\quad{ }}
+\sloppy
+
+% include a figure if the file is present (e.g. plots-new/ uploaded next to this file), else a placeholder
+\newcommand{\maybefig}[2]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}%
+  {\fbox{\parbox{0.8\linewidth}{\centering\small Figure file \texttt{\detokenize{#1}} not found --
+   run \texttt{diffusion.ipynb} and upload \texttt{plots-new/}.}}}}
+
+\title{Electron cooling and diffusion extent around PSR~J1813$-$1749:\\
+       description of \texttt{diffusion.ipynb}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\texttt{diffusion.ipynb} (in \texttt{Gamera-Time-Dependent-Framework/}) estimates how far electrons of
+a given energy diffuse away from the pulsar before they lose their energy, and the angular size this
+corresponds to at the source distance of \SI{6.2}{kpc}. Pulsar and environment properties are taken from the
+source configuration file; energy-loss rates are computed with GAMERA; the diffusion coefficient is a
+user-supplied power law or Bohm diffusion. This document describes every function used in the notebook,
+the equations behind it, and the figures and table it produces. The method is validated against the HAWC
+measurement of Geminga and PSR~B0656+14 (Monogem) in a companion notebook (Section~\ref{sec:validation}).
+\end{abstract}
+
+\tableofcontents
+
+%====================================================================
+\section{Workflow}
+%====================================================================
+
+The notebook runs top to bottom in the following order:
+\begin{enumerate}
+  \item \textbf{Setup} -- load the YAML configuration and put GAMERA's Python bindings (\fn{gappa}) on the path.
+  \item \textbf{Inputs} -- electron energies, diffusion models and environment overrides (Table~\ref{tab:inputs}).
+  \item \textbf{Source properties} -- distance, true age, magnetic field, density, interstellar radiation
+        field (ISRF) at the source position (Section~\ref{sec:source}).
+  \item \textbf{Energy losses} -- loss rates $\Edot(E)$ and cooling times $\tcool(E)$ from GAMERA
+        (Section~\ref{sec:losses}).
+  \item \textbf{Diffusion} -- diffusion coefficients, cooling tracks $E(t)$ and three diffusion-radius estimates
+        (Section~\ref{sec:diffusion}).
+  \item \textbf{Output} -- five figures and a summary table written to \texttt{plots-new/} (Section~\ref{sec:output}).
+\end{enumerate}
+
+Units: energies are in erg internally (\fn{TeV} $=$ \fn{gp.TeV\_to\_erg}), times in seconds or years
+(\fn{yr} $=$ \fn{gp.yr\_to\_sec}), lengths in cm or pc (\fn{pc} $=$ \fn{gp.pc\_to\_cm}).
+
+%====================================================================
+\section{Inputs}
+%====================================================================
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{0.3\linewidth}X@{}}
+\toprule
+Variable & Current value & Meaning \\
+\midrule
+\fn{CONFIG\_PATH} & \texttt{configs/plot\_config.yaml} & source configuration \\
+\fn{OUTDIR} & \texttt{plots-new} & output directory for figures and table \\
+\fn{E\_INJ\_TEV} & 1, 10, 30, 100, 300, 1000 & electron energies studied [TeV] \\
+\fn{DIFFUSION\_MODELS} & see Table~\ref{tab:dmodels} & diffusion-coefficient models \\
+\fn{B\_FIELD\_G} & \SI{3e-6}{G} & ISM field the electrons diffuse through \\
+\fn{AGE\_YR} & \fn{None} $\to$ true age & age used for diffusion \\
+\fn{DENSITY\_CM3} & \fn{None} $\to$ config (\SI{1}{cm^{-3}}) & gas density (bremsstrahlung only) \\
+\fn{USE\_ISRF} & \fn{True} & add the Tuffs ISRF to the CMB \\
+\fn{E0\_MAX\_TEV} & \fn{None} $\to 10^{\texttt{ecut}}$ TeV & maximum injection energy for $r_\mathrm{cont}$ \\
+\fn{B\_COMPARE\_G} & 3, 10, \SI{30}{\micro G} & extra fields for the cooling-time comparison \\
+\fn{REFERENCE\_EXTENTS\_DEG} & empty & optional measured extents drawn on the extent plot \\
+\bottomrule
+\end{tabularx}
+\caption{User inputs (notebook cell ``Inputs for the diffusion study'').}
+\label{tab:inputs}
+\end{table}
+
+The magnetic field \SI{13.5}{\micro G} in the configuration (\texttt{b\_now}) is the field around the pulsar.
+Electrons that leave the nebula diffuse through the interstellar medium, so the notebook uses the ISM value
+of \SI{3}{\micro G}. Setting \fn{B\_FIELD\_G = None} falls back to \texttt{b\_now}.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Name & $D_0$ [\si{cm^2.s^{-1}}] & $E_\mathrm{ref}$ & $\delta$ \\
+\midrule
+ISM & \num{3.86e28} & \SI{1}{GeV} & 1/3 \\
+Suppressed (HAWC Geminga/Monogem joint fit) & \num{4.5e27} & \SI{100}{TeV} & 1/3 \\
+Bohm & \multicolumn{3}{l}{$D_B = r_L c/3$ in \fn{B\_FIELD\_G} (Eq.~\ref{eq:bohm})} \\
+\bottomrule
+\end{tabular}
+\caption{Default entries of \fn{DIFFUSION\_MODELS}. Any number of entries can be added;
+each is a dictionary \texttt{\{"D0", "E\_ref\_TeV", "delta"\}} or \texttt{\{"bohm": True\}}.}
+\label{tab:dmodels}
+\end{table}
+
+%====================================================================
+\section{Setup and source properties}
+\label{sec:source}
+%====================================================================
+
+\subsection{\fn{load\_config(path)} \quad (\texttt{config\_loader.py})}
+Reads the YAML file, checks that the required keys (\texttt{source\_name}, \texttt{model\_type},
+\texttt{known\_properties}, \texttt{fit\_parameters}, \texttt{data}) are present, validates the zone list for
+\texttt{pwn\_leptonic}, and appends a numerical step scale to every fit parameter, so each entry becomes
+\texttt{[value, low, high, scale]}. The notebook uses only the first element (the value) of each parameter.
+\fn{build\_model(config)} (\texttt{models/factory.py}) is also called in the setup cell but its output is not
+used by the diffusion calculation.
+
+\subsection{\fn{PulsarSpinDown} \quad (\texttt{models/pwn\_base.py})}
+Created as \fn{PulsarSpinDown(kp, b\_now, P0, theta)} from \texttt{known\_properties} and the fit values of
+\texttt{b\_now}, \texttt{P0}, \texttt{theta}. The notebook uses three of its methods, for a braking index $n$,
+current period $P$, period derivative $\dot P$ and initial period $P_0$:
+\begin{itemize}
+  \item \fn{calculate\_t0()} -- initial spin-down timescale
+    \begin{equation}
+      \tau_0 = \frac{P_0^{\,n-1} P^{\,2-n}}{(n-1)\dot P}.
+    \end{equation}
+  \item \fn{calculate\_true\_age()} -- true age, used as $\tage$ unless \fn{AGE\_YR} is set,
+    \begin{equation}
+      \tage = \frac{P}{(n-1)\dot P}\left[1 - \left(\frac{P_0}{P}\right)^{n-1}\right].
+    \end{equation}
+    For $P=\SI{44.74}{ms}$, $\dot P = \num{1.27e-13}$, $P_0=\SI{31.82}{ms}$, $n=3$:
+    $\tage = \SI{2758}{yr}$ (characteristic age $P/2\dot P = \SI{5.6}{kyr}$), $\tau_0 = \SI{2823}{yr}$.
+  \item \fn{calculate\_b0()} -- field at birth, $B_0 = B_\mathrm{now}\,[1 + (\tage/\tau_0)^{1/2}]$
+    (printed for reference only).
+\end{itemize}
+
+\subsection{\fn{load\_rad\_fields(tuffs\_isrf\_file)} \quad (\texttt{PulsarSpinDown} method)}
+Returns the ISRF at the source position. It converts $(l, b, d)$ to Galactocentric Cartesian coordinates with
+\fn{gp.Astro().GetCartesian} (Sun at \SI{8.5}{kpc}), computes the Galactocentric radius
+$R=\sqrt{x^2+y^2}$ and height $|z|$, and calls
+\fn{get\_radiation\_field(data, R, z)} (\texttt{rad\_field\_richard\_tuffs/RADIATION\_To\_GAMERA.py}).
+That function interpolates the Popescu/Tuffs model (\texttt{readurad.xdr}) in $(z, R, \lambda)$ for the stellar and
+dust components, adds a $\lambda^{-4}$ Rayleigh--Jeans tail beyond the stellar grid, and converts the result to
+GAMERA's format: a list of (photon energy [erg], $dn/d\epsilon$ [\si{erg^{-1}.cm^{-3}}]). The result is cached.
+
+\subsection{\fn{pc\_to\_deg(r)} and \fn{deg\_to\_pc(theta)}}
+Convert a physical radius to an angular radius at the source distance $d$ and back:
+\begin{equation}
+  \theta = \arctan(r/d), \qquad r = d \tan\theta .
+\end{equation}
+At $d=\SI{6.2}{kpc}$, $\SI{1}{\degree} = \SI{108.2}{pc}$. These are also used as the transform pair for the
+secondary (degree) axis on the radius plots.
+
+%====================================================================
+\section{Energy losses}
+\label{sec:losses}
+%====================================================================
+
+\subsection{\fn{make\_particles(B)}}
+Builds a GAMERA \fn{gp.Particles} object for the environment the electrons propagate in:
+\begin{itemize}
+  \item \fn{ToggleQuietMode()} -- suppress GAMERA console output;
+  \item \fn{AddThermalTargetPhotons(2.7, 0.25 eV/cm$^3$)} -- CMB (same as \texttt{pwn\_leptonic});
+  \item \fn{AddArbitraryTargetPhotons(isrf)} -- Tuffs ISRF at the source position (if \fn{USE\_ISRF});
+  \item \fn{SetBField(B)}, \fn{SetAmbientDensity(n)}, \fn{SetAge(t\_age)} -- constant field, density and age.
+\end{itemize}
+Adding target photons makes GAMERA build an inverse-Compton loss lookup table over the full Klein--Nishina
+cross section. No radius or expansion velocity is set, so adiabatic losses are zero. This is intended: the
+electrons are diffusing away from the nebula, not expanding with it.
+
+\subsection{\fn{loss\_rates(fp, E\_erg)}}
+Calls \fn{fp.GetEnergyLossRate(E, type)} for \texttt{synchrotron}, \texttt{inverse\_compton} and
+\texttt{bremsstrahlung} and returns a dictionary of $|\Edot|$ arrays [\si{erg.s^{-1}}] plus their sum
+\texttt{"total"}. In GAMERA (\texttt{Particles::EnergyLossRate}), for Lorentz factor $\gamma = (E + m_ec^2)/m_ec^2$:
+\begin{align}
+  \Edot_\mathrm{syn} &= \tfrac{4}{3}\,\sigma_T c\,\gamma^2\,\frac{B^2}{8\pi}, \\
+  \Edot_\mathrm{IC}  &= \text{interpolated from the Klein--Nishina loss lookup over all target photon fields}, \\
+  \Edot_\mathrm{brems} &= \text{electron--proton + electron--electron bremsstrahlung (Haug 2004)},\ \propto n .
+\end{align}
+Ionisation losses are not included; GAMERA returns zero for them in this setup.
+
+\subsection{\fn{total\_rate\_for\_B(rates, B)}}
+Rescales the total loss rate to a different magnetic field without rebuilding the IC lookup. Only synchrotron
+depends on $B$, and it scales as $B^2$:
+\begin{equation}
+  \Edot_\mathrm{tot}(B') = \Edot_\mathrm{tot}(B) + \Edot_\mathrm{syn}(B)\left[\left(B'/B\right)^2 - 1\right].
+\end{equation}
+This is exact for GAMERA's synchrotron formula and is used for the right-hand panel of
+Fig.~\ref{fig:cooling}.
+
+\subsection{Cooling time and cooling break}
+Loss rates are evaluated on \fn{E\_GRID}, 4000 log-spaced points from \SI{0.1}{GeV} to \SI{100}{PeV}. The cooling
+time is
+\begin{equation}
+  \tcool(E) = \frac{E}{\Edot_\mathrm{tot}(E)} .
+\end{equation}
+The \emph{cooling break} $E_b$ is the energy where $\tcool(E_b) = \tage$. Electrons below $E_b$ have not cooled
+over the pulsar's life; electrons above it have. Because $\tcool$ decreases monotonically with energy, $E_b$ is
+found by linear interpolation of $\ln E$ against $-\ln\tcool$. For the current inputs
+($B=\SI{3}{\micro G}$, CMB + Tuffs ISRF, $\tage=\SI{2758}{yr}$), $E_b = \SI{453}{TeV}$.
+
+%====================================================================
+\section{Diffusion}
+\label{sec:diffusion}
+%====================================================================
+
+All radii use the same definition. For an electron that has diffused for a time $t$ with a (possibly
+time-dependent) coefficient $D$, the solution of the diffusion equation from a point source is a 3D Gaussian,
+\begin{equation}
+  n(r) \propto \frac{1}{\pi^{3/2} r_d^3}\exp\!\left(-\frac{r^2}{r_d^2}\right), \qquad
+  r_d^2 = 4\int_0^t D\big(E(t')\big)\,dt' .
+  \label{eq:rd}
+\end{equation}
+This is the same convention as Atoyan et al.\ (1995) and the HAWC Geminga analysis ($r_d = 2\sqrt{Dt}$ for
+constant $D$).
+
+\subsection{\fn{diffusion\_coefficient(E\_erg, params, B=None)}}
+Returns $D(E)$ in \si{cm^2.s^{-1}} for one entry of \fn{DIFFUSION\_MODELS}:
+\begin{equation}
+  D(E) = D_0\left(\frac{E}{E_\mathrm{ref}}\right)^{\delta}
+\end{equation}
+or, for \texttt{\{"bohm": True\}}, Bohm diffusion in field $B$ (default \fn{B\_FIELD\_G}):
+\begin{equation}
+  D_B(E) = \frac{r_L c}{3}, \qquad r_L = \frac{E}{eB} \quad (\text{ultra-relativistic Larmor radius}).
+  \label{eq:bohm}
+\end{equation}
+
+\subsection{Cumulative integrals \fn{tau\_s} and \fn{LAMBDA}}
+Because $dt = -dE/\Edot$, time and $\int D\,dt$ along a cooling track become integrals over energy.
+The notebook tabulates, once per run (and once per diffusion model for $\Lambda$),
+\begin{align}
+  \tau(E)    &= \int_{E_\mathrm{min}}^{E}\frac{dE'}{\Edot(E')}
+              = \int \frac{E'}{\Edot(E')}\,d\ln E', \\
+  \Lambda(E) &= \int_{E_\mathrm{min}}^{E}\frac{D(E')}{\Edot(E')}\,dE'
+              = \int \frac{D(E')\,E'}{\Edot(E')}\,d\ln E',
+\end{align}
+with \fn{scipy.integrate.cumulative\_trapezoid} on the $\ln E$ grid. Then for an electron cooling from $E_0$
+to $E$:
+\begin{equation}
+  t(E_0\to E) = \tau(E_0) - \tau(E), \qquad
+  \int D\,dt = \Lambda(E_0) - \Lambda(E).
+\end{equation}
+$\tau$ is strictly increasing in $E$ (the integrand is positive), so it can be inverted by interpolation.
+
+\subsection{\fn{\_at(lnx, y)}}
+Helper: linear interpolation of a tabulated array \texttt{y} (on \fn{E\_GRID}) at $\ln E$ values \texttt{lnx}.
+
+\subsection{\fn{energy\_after(E0\_erg, t\_s)}}
+Energy of an electron injected at $E_0$ after cooling for $t$ seconds, from inverting $\tau$:
+\begin{equation}
+  E(t) = \tau^{-1}\big(\tau(E_0) - t\big),
+\end{equation}
+done as \fn{np.interp} of $\ln E$ against $\tau$. Vectorised over $t$, so it returns the full cooling track.
+
+\subsection{\fn{r\_simple(E\_erg, name)}}
+Quick estimate with a constant coefficient evaluated at the current energy:
+\begin{equation}
+  r_\mathrm{simple}(E) = 2\sqrt{D(E)\,\min\big(\tage,\ \tcool(E)\big)} .
+\end{equation}
+This is the formula used by HAWC for Geminga (their Eq.~S6). Below $E_b$ it grows as $E^{\delta/2}$; above
+$E_b$ the cooling time sets the time scale and the radius decreases with energy.
+
+\subsection{\fn{r\_burst(E0\_erg, t\_s, name)}}
+Electron injected at energy $E_0$, followed along its cooling track for time $t$:
+\begin{equation}
+  r_\mathrm{burst}(E_0, t) = 2\sqrt{\Lambda(E_0) - \Lambda\big(E(t)\big)}, \qquad E(t)=\text{\fn{energy\_after}}(E_0,t).
+\end{equation}
+With $t=\tage$ this is the reach of electrons injected at $E_0$ at the pulsar's birth. It is used for the radius
+growth curves (Fig.~\ref{fig:tracks}) and the sky circles (Fig.~\ref{fig:sky}). Once an electron has cooled to
+energies where $D$ is small, the radius stops growing.
+
+\subsection{\fn{r\_cont(E\_erg, name, t\_s=None)}}
+Electrons that have energy $E$ \emph{now}, injected continuously over the last $t$ (default $\tage$) (Atoyan et al.\
+1995). The oldest of them were injected a time $t$ ago with energy $E_0^\ast$, defined by $\tau(E_0^\ast) = \tau(E) + t$.
+Injection is limited to $E_0 \le E_{0,\max}$ (\fn{E0\_MAX\_TEV}, default the configured cutoff
+$10^{\texttt{ecut}}\,\mathrm{TeV} \approx \SI{1259}{TeV}$):
+\begin{equation}
+  E_0^\ast = \min\!\Big[\tau^{-1}\big(\tau(E)+t\big),\ E_{0,\max}\Big], \qquad
+  r_\mathrm{cont}(E) = 2\sqrt{\Lambda(E_0^\ast) - \Lambda(E)} .
+\end{equation}
+Without the cap, $\Lambda$ grows as $\ln E_\mathrm{max}$ for Bohm diffusion ($D\propto E$, $\Edot\propto E^2$), so the result
+would depend on the top of the energy grid. Because of the cap, $r_\mathrm{cont}\to 0$ as $E\to E_{0,\max}$.
+$r_\mathrm{cont}$ is the estimate to compare with an observed $\gamma$-ray extent at the energy those electrons emit.
+
+%====================================================================
+\section{Plot helpers}
+%====================================================================
+
+\begin{itemize}
+  \item \fn{ramp(n)} -- picks $n$ evenly spaced colours from a single-hue (blue) ordinal ramp; used for the ordered
+        quantities (injection energy, magnetic field).
+  \item \fn{add\_deg\_axis(ax)} -- adds a right-hand axis in degrees at the source distance using
+        \fn{pc\_to\_deg}/\fn{deg\_to\_pc} as the transform pair; it shows the same quantity as the left axis in
+        different units.
+  \item \fn{savefig(fig, name)} -- saves to \texttt{OUTDIR/name} at 150~dpi.
+\end{itemize}
+Diffusion models use fixed categorical colours (\fn{M\_COLORS}) in the order they appear in
+\fn{DIFFUSION\_MODELS}.
+
+%====================================================================
+\section{Output}
+\label{sec:output}
+%====================================================================
+
+\begin{figure}[p]
+\centering
+\maybefig{plots-new/diffusion_cooling_times.png}{\linewidth}
+\caption{\texttt{diffusion\_cooling\_times.png}. Left: cooling time per process and total at
+\fn{B\_FIELD\_G}, with the true age $\tage$ (dashed); points mark \fn{E\_INJ\_TEV} with their cooling times. Right: total cooling time
+for the fields in \fn{B\_COMPARE\_G} (from \fn{total\_rate\_for\_B}).}
+\label{fig:cooling}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\maybefig{plots-new/diffusion_coefficients.png}{0.65\linewidth}
+\caption{\texttt{diffusion\_coefficients.png}. $D(E)$ for each diffusion model (\fn{diffusion\_coefficient}).}
+\label{fig:dcoef}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\maybefig{plots-new/diffusion_radius_vs_energy.png}{0.75\linewidth}
+\caption{\texttt{diffusion\_radius\_vs\_energy.png}. Solid: $r_\mathrm{cont}(E)$; dashed: $r_\mathrm{simple}(E)$;
+right axis in degrees at \SI{6.2}{kpc}. Optional reference extents from \fn{REFERENCE\_EXTENTS\_DEG}.}
+\label{fig:radius}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\maybefig{plots-new/diffusion_tracks.png}{\linewidth}
+\caption{\texttt{diffusion\_tracks.png}. Left: cooling tracks $E(t)$ (\fn{energy\_after}) for each injection
+energy. Other panels: $r_\mathrm{burst}(E_0, t)$ for each diffusion model.}
+\label{fig:tracks}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\maybefig{plots-new/diffusion_sky_extent.png}{\linewidth}
+\caption{\texttt{diffusion\_sky\_extent.png}. Circles of angular radius $r_\mathrm{burst}(E_0,\tage)$ around the pulsar
+in Galactic coordinates, one panel per diffusion model (longitude increases to the left).}
+\label{fig:sky}
+\end{figure}
+
+\paragraph{Summary table.} \texttt{diffusion\_summary.csv} has one row per (diffusion model, energy) with columns:
+energy, $\tcool$, $D$, energy after $\tage$ (\fn{energy\_after}), and $r_\mathrm{simple}$, $r_\mathrm{burst}(E_0,\tage)$,
+$r_\mathrm{cont}$ in pc and degrees. Selected values for the current inputs
+($B=\SI{3}{\micro G}$, $\tage=\SI{2758}{yr}$, $d=\SI{6.2}{kpc}$):
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$E$ [TeV] & $\tcool$ [kyr] & $r_\mathrm{cont}$ ISM & $r_\mathrm{cont}$ suppressed & $r_\mathrm{cont}$ Bohm \\
+\midrule
+10  & 45.6 & \SI{175}{pc} (\ang{1.62}) & \SI{8.8}{pc} (\ang{0.081}) & \SI{2.1}{pc} (\ang{0.019}) \\
+30  & 22.2 & \SI{212}{pc} (\ang{1.96}) & \SI{10.6}{pc} (\ang{0.098}) & \SI{3.6}{pc} (\ang{0.033}) \\
+100 & 9.5  & \SI{263}{pc} (\ang{2.43}) & \SI{13.2}{pc} (\ang{0.122}) & \SI{6.9}{pc} (\ang{0.064}) \\
+300 & 4.0  & \SI{333}{pc} (\ang{3.07}) & \SI{16.7}{pc} (\ang{0.154}) & \SI{14.2}{pc} (\ang{0.131}) \\
+\bottomrule
+\end{tabular}
+\caption{Cooling times and continuous-injection diffusion radii from \texttt{diffusion\_summary.csv}.}
+\end{table}
+
+%====================================================================
+\section{Validation against HAWC Geminga and Monogem}
+\label{sec:validation}
+%====================================================================
+
+\texttt{diffusion\_validation\_hawc2017.ipynb} applies the same loss and radius calculations to the setup of
+Abeysekara et al.\ (2017): $B=\SI{3}{\micro G}$; gray-body CMB (\SI{2.7}{K}, \SI{0.26}{eV.cm^{-3}}), IR
+(\SI{20}{K}, \SI{0.3}{eV.cm^{-3}}) and optical (\SI{5000}{K}, \SI{0.3}{eV.cm^{-3}}) fields; $\delta=1/3$;
+$D_{100}=\SI{4.5e27}{cm^2.s^{-1}}$; distances 250 and \SI{288}{pc}; ages 342 and \SI{110}{kyr}.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Geminga & Monogem \\
+\midrule
+$\tcool(\SI{100}{TeV})$, published & \multicolumn{2}{c}{$\sim\SI{10}{kyr}$} \\
+$\tcool(\SI{100}{TeV})$, this method & \multicolumn{2}{c}{\SI{9.58}{kyr}} \\
+$\theta_d$, published & \ang{5.5} $\pm$ \ang{0.7} & \ang{4.8} $\pm$ \ang{0.6} \\
+$\theta_d$ from $r_\mathrm{simple}$ & \ang{5.48} & \ang{4.76} \\
+$D_{100}$ from published $\theta_d$ [\SI{e27}{cm^2.s^{-1}}] & 4.54 (3.45--5.76) & 4.58 (3.51--5.80) \\
+$D_{100}$ published, joint fit [\SI{e27}{cm^2.s^{-1}}] & \multicolumn{2}{c}{$4.5\pm1.2$} \\
+Energy of maximum $r_d$ & \SI{1.26}{TeV} & \SI{4.46}{TeV} \\
+\bottomrule
+\end{tabular}
+\caption{Comparison with HAWC (2017). The paper states that electrons ``of around 1 TeV'' travel furthest from
+Geminga (their Fig.~S1).}
+\end{table}
+
+The ``suppressed'' model in \texttt{diffusion.ipynb} uses this HAWC coefficient. For PSR~J1813$-$1749 it gives a
+smaller radius at \SI{100}{TeV} (\SI{12.8}{pc} for $r_\mathrm{simple}$ against \SI{23.9}{pc} for Geminga)
+because the pulsar is younger ($\SI{2.76}{kyr}$) than the \SI{100}{TeV} cooling time, so the diffusion time is
+limited by the age, not by cooling.
+
+%====================================================================
+\section{Assumptions and limitations}
+%====================================================================
+\begin{itemize}
+  \item Constant, homogeneous magnetic field, density and radiation field along the electron's path; the
+        time-dependent spin-down field of the nebula is not used.
+  \item Isotropic, homogeneous diffusion with a single coefficient per model; no two-zone (slow-diffusion halo)
+        structure, no advection, no anisotropy.
+  \item No adiabatic losses (electrons outside the nebula).
+  \item The diffusion radius is the $1/e$ radius of the Gaussian in Eq.~\eqref{eq:rd}; the $\gamma$-ray extent also
+        depends on line-of-sight projection and on the energy mapping between electrons and photons.
+  \item $r_\mathrm{burst}$ and $r_\mathrm{cont}$ describe single electrons and the continuous-injection envelope;
+        they do not weight by the injection spectrum or the spin-down history $L(t)$.
+\end{itemize}
+
+%====================================================================
+\begin{thebibliography}{9}
+\bibitem{hawc2017} A.~U.~Abeysekara et al.\ (HAWC), \emph{Extended gamma-ray sources around pulsars constrain the
+  origin of the positron flux at Earth}, Science \textbf{358}, 911 (2017), \href{https://arxiv.org/abs/1711.06223}{arXiv:1711.06223}.
+\bibitem{atoyan1995} A.~M.~Atoyan, F.~A.~Aharonian, H.~J.~V\"olk, \emph{Electrons and positrons in the galactic
+  cosmic rays}, Phys.\ Rev.\ D \textbf{52}, 3265 (1995).
+\bibitem{gamera} J.~Hahn, \emph{GAMERA -- a new modeling package for non-thermal spectral modeling},
+  Proc.\ ICRC 2015, 917.
+\bibitem{haug2004} E.~Haug, \emph{Bremsstrahlung cross-section with screening and Coulomb corrections at high
+  energies}, Radiat.\ Phys.\ Chem.\ \textbf{70}, 375 (2004).
+\bibitem{popescu2017} C.~C.~Popescu, R.~Yang, R.~J.~Tuffs et al., \emph{A radiation transfer model for the Milky
+  Way: I. Radiation fields and application to high-energy astrophysics}, MNRAS \textbf{470}, 2539 (2017).
+\end{thebibliography}
+
+\end{document}
